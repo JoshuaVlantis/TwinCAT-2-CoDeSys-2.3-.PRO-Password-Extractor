@@ -15,8 +15,10 @@ CODESYS_MAGIC = b'CoDeSys+'
 # CoDeSys 2.3 stores passwords XOR'd with this key
 DECODE_KEY = 0xA5
 
-# Marker that precedes the user group password section
-ACCESS_CONTROL_MARKER = b'\xff\xff\xff\xff\x00\x00'
+# Marker that precedes the user group password section.
+# Followed by 2 bytes that vary by CoDeSys minor version (e.g. 00 00 or 01 00),
+# so we search for just the 4-byte marker and skip 2 bytes before parsing entries.
+ACCESS_CONTROL_MARKER = b'\xff\xff\xff\xff'
 
 
 def decode_password(encoded_bytes):
@@ -31,14 +33,19 @@ def extract_user_group_passwords(data):
     """
     Finds the user group password section in a CoDeSys 2.3 .pro file.
 
-    Structure after the ACCESS_CONTROL_MARKER (ff ff ff ff 00 00):
+    Structure: ACCESS_CONTROL_MARKER (ff ff ff ff) + 2 version-dependent bytes,
+    followed by password entries:
         [length: 4B LE] [flag: 1B = 0x01] [encoded_password: length-1 bytes]
         ... (repeated for each user group that has a password)
         [00 00 00 00]  <- end marker (length = 0)
 
+    The 2 bytes after the marker vary by CoDeSys minor version:
+        2.3.9.47  ->  01 00
+        2.3.9.50  ->  00 00
+
     Passwords are XOR'd with 0xA5.
 
-    Returns list of (user_group_index, password) tuples.
+    Returns list of decoded password strings.
     """
     # Only scan the last portion of the file — the directory/settings
     # section is always near the end in CoDeSys 2.3 files
@@ -53,7 +60,7 @@ def extract_user_group_passwords(data):
         if idx == -1:
             break
 
-        entry_offset = scan_from + idx + len(ACCESS_CONTROL_MARKER)
+        entry_offset = scan_from + idx + len(ACCESS_CONTROL_MARKER) + 2  # skip 2 version-dependent bytes
         cursor = entry_offset
         entries = []
         parse_ok = True
